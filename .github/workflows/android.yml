@@ -1,5 +1,4 @@
-
-name: Build Android APK
+name: Build Offroad Jungle APK
 
 on:
   workflow_dispatch:
@@ -7,38 +6,79 @@ on:
     branches:
       - main
 
-env:
-  GODOT_VERSION: "4.3"
-
 jobs:
   build:
-    name: Export Android APK
-    runs-on: ubuntu-22.04
+    name: Android APK Build
+    runs-on: ubuntu-latest
 
-    container:
-      image: barichello/godot-ci:4.3
+    env:
+      GODOT_VERSION: 4.3
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
-          lfs: true
+          distribution: temurin
+          java-version: '17'
 
-      - name: Setup Godot Android
+      - name: Install Android SDK
         run: |
-          mkdir -p "$HOME/.config"
-          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
 
-          mv /root/.config/godot "$HOME/.config/godot"
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O sdk.zip
 
-          mv /root/.local/share/godot/export_templates/4.3.stable \
-          "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q sdk.zip -d sdk-temp
 
-          echo 'export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"' \
-          >> "$HOME/.config/godot/editor_settings-4.3.tres"
+          mv sdk-temp/cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
 
-      - name: Create Debug Keystore
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+
+          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
+
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" \
+            "build-tools;34.0.0" \
+            "platforms;android-34" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
+
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+      - name: Install Godot 4.3
         run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O godot.zip
+
+          unzip -q godot.zip
+
+          chmod +x Godot_v4.3-stable_linux.x86_64
+
+          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+
+          godot --version
+
+      - name: Install Godot Export Templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O templates.tpz
+
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          unzip -q templates.tpz -d templates-temp
+
+          cp templates-temp/templates/android_debug.apk \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+          cp templates-temp/templates/android_release.apk \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+      - name: Configure Android Export
+        run: |
+          mkdir -p "$HOME/.config/godot"
           mkdir -p "$HOME/.android"
 
           keytool -genkeypair \
@@ -46,15 +86,24 @@ jobs:
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
             -keyalg RSA \
             -keysize 2048 \
-            -validity 10000
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Create Export Preset
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          EOF
+
+      - name: Create Android Export Preset
         run: |
           cat > export_presets.cfg <<'EOF'
           [preset.0]
+
           name="Android"
           platform="Android"
           runnable=true
@@ -64,27 +113,44 @@ jobs:
           include_filter=""
           exclude_filter=""
           export_path="build/OffroadJungle.apk"
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
 
           [preset.0.options]
+
           custom_template/debug=""
           custom_template/release=""
+          gradle_build/use_gradle_build=false
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
-          package/unique_name="org.godotengine.offroadjungle"
-          package/name="Offroad Jungle"
           version/code=1
           version/name="1.0"
-          keystore/debug="/github/home/.android/debug.keystore"
+          package/unique_name="com.mtmuntasir.offroadjungle"
+          package/name="Offroad Jungle"
+          package/signed=true
+          keystore/debug="/home/runner/.android/debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
-          gradle_build/use_gradle_build=false
+          keystore/release=""
+          keystore/release_user=""
+          keystore/release_password=""
           EOF
 
-      - name: Export APK
+      - name: Import Project
+        run: |
+          godot --headless --editor --path . --import
+
+      - name: Export Android APK
         run: |
           mkdir -p build
-          godot --headless --path . \
+
+          godot --headless --verbose --path . \
             --export-debug "Android" build/OffroadJungle.apk
+
+          test -f build/OffroadJungle.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
