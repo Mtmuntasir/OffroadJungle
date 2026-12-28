@@ -1,0 +1,18 @@
+# Godot generated files
+.godot/
+
+# Export files
+.export/
+
+# Android build files
+*.apk
+*.aab
+
+# Signing keys (keep private)
+*.keystore
+*.jks
+
+# Temporary files
+*.tmp
+*.bak
+.DS_Store
