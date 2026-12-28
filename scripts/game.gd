@@ -59,7 +59,7 @@ func _physics_process(delta: float) -> void:
 	if car.velocity.length() > 23.0:
 		car.velocity = car.velocity.normalized() * 23.0
 
-	var grip := clamp(abs(forward_speed) / 5.0, 0.15, 1.0)
+	var grip: float = clampf(absf(forward_speed) / 5.0, 0.15, 1.0)
 	car.rotation.y += steer * 1.65 * grip * delta
 
 	car.velocity.y -= 24.0 * delta
